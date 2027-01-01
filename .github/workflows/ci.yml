@@ -1,7 +1,7 @@
 ---
 # SPDX-License-Identifier: EUPL-1.2
-# Every push and pull request: the licence of every file, and the security of the workflows. Actions are pinned
-# by commit.
+# Every push and pull request: tidy module, vet, lint, generated documentation, the acceptance tests with Terraform and
+# OpenTofu against a throwaway Alvenia, known vulnerabilities, licences, and the workflows. Actions are pinned by commit.
 name: CI
 
 "on":
@@ -18,6 +18,52 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Module is tidy
+        run: go mod tidy -diff
+      - name: Vet
+        run: go vet ./...
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a  # v9.3.0
+        with:
+          version: v2.15.0
+          args: --config .github/golangci.yml
+      # docs/ is generated from the schemas and examples/: generating it again changes nothing.
+      - name: Documentation is up to date
+        run: go generate ./... && git status --porcelain && test -z "$(git status --porcelain)"
+
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        cli: [terraform, tofu]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests
+        env:
+          CLI: ${{ matrix.cli }}
+        run: test/acceptance/run.sh "$CLI" -race ./...
+
+  vulnerabilities:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: golang/govulncheck-action@032d45514ae346b1db93c04b0c90b841c370344f  # v1.1.0
+        with:
+          go-version-file: go.mod
+
   licences:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -30,6 +76,12 @@ jobs:
       # Every file declares its copyright and licence (REUSE.toml, SPDX headers, LICENSES/).
       - name: REUSE
         run: docker run --rm -v "$PWD:/data:ro" "$REUSE" lint
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+      # Every linked dependency is under a licence the EUPL-1.2 can include.
+      - name: Dependency licences
+        run: go run github.com/google/go-licenses/v2@v2.0.1 check ./... --ignore github.com/alvenia-am --allowed_licenses=Apache-2.0,BSD-2-Clause,BSD-3-Clause,ISC,MIT,PostgreSQL,0BSD,MPL-2.0
 
   workflows:
     runs-on: ubuntu-latest
@@ -43,3 +95,6 @@ jobs:
         with:
           version: 1.33.1
           advanced-security: false
+      - uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387  # v3.5.0
+        with:
+          dockerfile: test/acceptance/Dockerfile
