@@ -1,7 +1,7 @@
 ---
 # SPDX-License-Identifier: EUPL-1.2
-# CodeQL: static analysis of the workflows on every push and pull request, and weekly for the new queries. Its
-# findings are shown in the code scanning alerts.
+# CodeQL: static analysis of the Go code and of the workflows on every push and pull request, and weekly for the new
+# queries. Its findings are shown in the code scanning alerts.
 name: CodeQL
 
 "on":
@@ -26,12 +26,26 @@ jobs:
     permissions:
       contents: read
       security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: go
+            build-mode: autobuild
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      - if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
         with:
-          languages: actions
-          build-mode: none
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
