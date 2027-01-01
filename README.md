@@ -29,7 +29,7 @@ resource "alvenia_repository" "npm" {
 |----------------------|------------------------------------------------------------------------------|
 | `ALVENIA_URL`        | The address of the server                                                    |
 | `ALVENIA_TOKEN`      | A token of an administrator of the organizations to configure                |
-| `ALVENIA_USERNAME`   | An account instead of a token; the platform administrator's to manage users  |
+| `ALVENIA_USERNAME`   | An account; the platform administrator's for users and root organizations    |
 | `ALVENIA_PASSWORD`   | Its password                                                                 |
 
 ## Developing
