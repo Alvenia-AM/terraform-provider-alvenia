@@ -3,3 +3,10 @@
 Every notable change of the provider is listed here, newest first, in the format of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): until 1.0.0, a minor version may break compatibility, and its notes say how. Each release lists the vulnerabilities it fixes, with their identifiers.
 
 ## [Unreleased]
+
+### Added
+
+- The provider, for Terraform 1.11 and OpenTofu 1.11 or later, signed in with an API token or with a username and its password. Managing users needs the password of the platform administrator: a token never carries that right.
+- Resources and data sources `alvenia_blob_store`, `alvenia_repository` (hosted, proxy and group, every format), `alvenia_user`, `alvenia_organization_member` and `alvenia_repository_permission`, each resource importable.
+- Secrets are write-only arguments, never stored in the state nor in the plan: the password of a user, the secret key of a blob store, the credentials a proxy sends its remote.
+- A plan moving a blob store, or a repository to another blob store, is refused: Alvenia moves neither, and replacing them would lose their content.
