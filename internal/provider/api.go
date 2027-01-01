@@ -99,7 +99,7 @@ func refusal(
 	}
 	switch r.StatusCode() {
 	case http.StatusForbidden:
-		reason += "\n\nUsers are managed by the platform administrator signed in with a username and a password: a token never carries that right."
+		reason += "\n\nUsers and root organizations are managed by the platform administrator signed in with a username and a password: a token never carries that right. A sub-organization is deleted by an administrator of the one above it."
 	case http.StatusNotFound:
 		reason += "\n\nAlvenia also answers this for an organization the credentials do not administer."
 	}

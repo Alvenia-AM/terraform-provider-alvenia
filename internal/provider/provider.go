@@ -72,7 +72,7 @@ func (p *alvenia) Schema(
 			"token": schema.StringAttribute{
 				Optional:            true,
 				Sensitive:           true,
-				MarkdownDescription: "A token of an administrator of the organizations to configure. It reaches the organization it was issued for and those below it, and never manages users. Read from `ALVENIA_TOKEN` when neither it nor `username` is set.",
+				MarkdownDescription: "A token of an administrator of the organizations to configure. It reaches the organization it was issued for and those below it, and never manages users nor root organizations. Read from `ALVENIA_TOKEN` when neither it nor `username` is set.",
 			},
 			"username": schema.StringAttribute{
 				Optional:            true,
@@ -165,6 +165,7 @@ func (p *alvenia) Resources(
 ) []func() resource.Resource {
 	return []func() resource.Resource{
 		newBlobStoreResource,
+		newOrganizationResource,
 		newOrganizationMemberResource,
 		newRepositoryResource,
 		newRepositoryPermissionResource,
@@ -177,6 +178,7 @@ func (p *alvenia) DataSources(
 ) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
 		newBlobStoreDataSource,
+		newOrganizationDataSource,
 		newOrganizationMemberDataSource,
 		newRepositoryDataSource,
 		newRepositoryPermissionDataSource,

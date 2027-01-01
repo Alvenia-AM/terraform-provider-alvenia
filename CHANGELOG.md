@@ -4,6 +4,10 @@ Every notable change of the provider is listed here, newest first, in the format
 
 ## [Unreleased]
 
+### Added
+
+- Resource and data source `alvenia_organization`, for root organizations and those under a parent. Alvenia can neither rename nor move an organization: a plan doing so is refused, as replacing it would delete its memberships and the tokens issued for it.
+
 ## [0.1.0-rc.1] - 2027-01-01
 
 ### Added

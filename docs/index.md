@@ -32,6 +32,6 @@ provider "alvenia" {
 ### Optional
 
 - `password` (String, Sensitive) The password of `username`. Read from `ALVENIA_PASSWORD` when left out.
-- `token` (String, Sensitive) A token of an administrator of the organizations to configure. It reaches the organization it was issued for and those below it, and never manages users. Read from `ALVENIA_TOKEN` when neither it nor `username` is set.
+- `token` (String, Sensitive) A token of an administrator of the organizations to configure. It reaches the organization it was issued for and those below it, and never manages users nor root organizations. Read from `ALVENIA_TOKEN` when neither it nor `username` is set.
 - `url` (String) The address of the server, such as `https://repo.example.org`. Over plain `http`, the credentials travel in clear. Read from `ALVENIA_URL` when left out.
 - `username` (String) The account to sign in with instead of a token; managing users needs the platform administrator's. Read from `ALVENIA_USERNAME` when neither it nor `token` is set.
