@@ -1,0 +1,45 @@
+---
+# SPDX-License-Identifier: EUPL-1.2
+# Every push and pull request: the licence of every file, and the security of the workflows. Actions are pinned
+# by commit.
+name: CI
+
+"on":
+  push:
+    branches: [main]
+  pull_request: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A new push replaces the run of a pull request; every run on main completes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  licences:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      REUSE: fsfe/reuse:6@sha256:2748d04c2adeb747c9a44831bc99a9cbfd7bf7ff6fc371a4b63204944e3e47b6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # Every file declares its copyright and licence (REUSE.toml, SPDX headers, LICENSES/).
+      - name: REUSE
+        run: docker run --rm -v "$PWD:/data:ro" "$REUSE" lint
+
+  workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # Script injection, token permissions, dangerous triggers and cache poisoning in the workflows.
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1  # v0.9.2
+        with:
+          version: 1.33.1
+          advanced-security: false
