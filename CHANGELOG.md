@@ -4,6 +4,8 @@ Every notable change of the provider is listed here, newest first, in the format
 
 ## [Unreleased]
 
+## [0.1.0-rc.1] - 2027-01-01
+
 ### Added
 
 - The provider, for Terraform 1.11 and OpenTofu 1.11 or later, signed in with an API token or with a username and its password. Managing users needs the password of the platform administrator: a token never carries that right.
