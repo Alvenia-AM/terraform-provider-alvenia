@@ -1,0 +1,60 @@
+---
+# SPDX-License-Identifier: EUPL-1.2
+# Release archives as the Terraform and OpenTofu registries expect them: their names, the manifest of the protocol, and
+# the checksums signed with the GPG key declared on both. Reproducible: -trimpath, commit time as file time.
+version: 2
+
+project_name: terraform-provider-alvenia
+
+builds:
+  - binary: "{{ .ProjectName }}_v{{ .Version }}"
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    # Fixed owner, time and mode on every entry: a checkout stamps files with its own time, uid and umask.
+    builds_info: &fixed
+      owner: root
+      group: root
+      mtime: "{{ .CommitDate }}"
+      mode: 0o755
+    files:
+      - src: LICENSE
+        info: &document
+          <<: *fixed
+          mode: 0o644
+      - src: README.md
+        info: *document
+      - src: CHANGELOG.md
+        info: *document
+
+checksum:
+  name_template: "{{ .ProjectName }}_{{ .Version }}_SHA256SUMS"
+  extra_files: &manifest
+    - glob: terraform-registry-manifest.json
+      name_template: "{{ .ProjectName }}_{{ .Version }}_manifest.json"
+
+signs:
+  - artifacts: checksum
+    args: ["--batch", "--local-user", "{{ .Env.GPG_FINGERPRINT }}", "--output", "${signature}", "--detach-sign", "${artifact}"]
+
+release:
+  github:
+    owner: Alvenia-AM
+    name: terraform-provider-alvenia
+  prerelease: auto
+  # Published by the workflow once its provenance is recorded.
+  draft: true
+  extra_files: *manifest
+
+changelog:
+  disable: true

@@ -2,3 +2,6 @@
 *.iml
 *.idea
 .claude/
+
+# Archives of a local release build
+/dist/
