@@ -1,0 +1,10 @@
+---
+# SPDX-License-Identifier: EUPL-1.2
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/Alvenia-AM/terraform-provider-alvenia/security/advisories/new
+    about: Privately, never in a public issue.
+  - name: Report a problem of the Alvenia server
+    url: https://github.com/Alvenia-AM/alvenia/issues
+    about: What also happens without Terraform or OpenTofu, in the web interface or the API.

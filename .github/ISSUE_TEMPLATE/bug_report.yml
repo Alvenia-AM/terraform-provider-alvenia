@@ -1,0 +1,42 @@
+---
+# SPDX-License-Identifier: EUPL-1.2
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: A vulnerability is never reported here; see .github/SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Terraform or OpenTofu and provider versions
+      description: The output of `terraform version` or `tofu version`, run in the configuration's directory.
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Alvenia version
+      description: The output of `alvenia version`, or the image tag.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest configuration showing the problem, and the commands you ran.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The relevant lines of the output, with `TF_LOG=DEBUG` if possible, with secrets removed.
+      render: text
