@@ -4,7 +4,43 @@
 
 Configures [Alvenia](https://github.com/Alvenia-AM/alvenia), the European artifact repository manager, as code with Terraform and OpenTofu. Changes are in [CHANGELOG.md](CHANGELOG.md), how to report a vulnerability in [SECURITY.md](.github/SECURITY.md), and the rules of the community in [CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md).
 
-**Under development:** no version is published yet, on the Terraform Registry nor on the OpenTofu one. The first one is planned to manage blob stores, repositories, users and repository permissions.
+**Under development:** no version is published yet, on the Terraform Registry nor on the OpenTofu one.
+
+## Using it
+
+It needs Terraform 1.11 or OpenTofu 1.11, or later: secrets are write-only arguments, never stored in the state nor in the plan. Each resource and data source is documented in [docs/](docs/index.md).
+
+```terraform
+provider "alvenia" {
+  url = "https://repo.example.org"
+}
+
+resource "alvenia_repository" "npm" {
+  organization = "default"
+  name         = "npm-proxy"
+  format       = "npm"
+  type         = "proxy"
+  blob_store   = "main"
+  remote_url   = "https://registry.npmjs.org"
+}
+```
+
+| Environment variable | Use                                                                          |
+|----------------------|------------------------------------------------------------------------------|
+| `ALVENIA_URL`        | The address of the server                                                    |
+| `ALVENIA_TOKEN`      | A token of an administrator of the organizations to configure                |
+| `ALVENIA_USERNAME`   | An account instead of a token; the platform administrator's to manage users  |
+| `ALVENIA_PASSWORD`   | Its password                                                                 |
+
+## Developing
+
+The tests run in containers, against an Alvenia started for them on a throwaway database: the server is built at the version of its Go client in `go.mod`, so both always match. They need Docker and Internet access, and take `terraform` or `tofu`, then the arguments of `go test`.
+
+```sh
+test/acceptance/run.sh tofu -run TestAccUser ./...
+```
+
+`docs/` is generated from the schemas of the provider and from `examples/`, by `go generate ./...`. The CI checks that it is up to date, that the module is tidy, runs go vet, golangci-lint, the tests with Terraform and OpenTofu and govulncheck, and checks that every file declares its licence ([REUSE](https://reuse.software)) and that every dependency is under a licence the EUPL can include. Dependencies, actions and images are pinned and kept up to date by Renovate.
 
 Contributions are welcome: see [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 

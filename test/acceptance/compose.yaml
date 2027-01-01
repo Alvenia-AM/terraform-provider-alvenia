@@ -1,0 +1,40 @@
+---
+# SPDX-License-Identifier: EUPL-1.2
+# A throwaway Alvenia on a throwaway database, and the tests beside it: no port is published, and only the caches of Go
+# are kept between two runs.
+
+services:
+  postgres:
+    image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+    environment:
+      POSTGRES_USER: alvenia
+      # Reachable from this compose network only: no password to keep anywhere.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    tmpfs: /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "alvenia"]
+      interval: 1s
+      retries: 60
+
+  tests:
+    build:
+      context: ../..
+      dockerfile: test/acceptance/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ALVENIA_DATABASE_URL: postgres://alvenia@postgres:5432/alvenia?sslmode=disable
+      # The remotes of the tested proxies are servers of the tests themselves.
+      ALVENIA_PROXY_ALLOW_NETWORKS: 127.0.0.0/8
+      CLI: ${CLI:-terraform}
+    volumes:
+      - ../..:/src
+      - go:/go
+      - build:/home/tester/.cache/go-build
+
+volumes:
+  go:
+    name: alvenia-provider-acceptance-go
+  build:
+    name: alvenia-provider-acceptance-build
