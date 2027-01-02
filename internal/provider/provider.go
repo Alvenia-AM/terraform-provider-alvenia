@@ -165,6 +165,7 @@ func (p *alvenia) Resources(
 ) []func() resource.Resource {
 	return []func() resource.Resource{
 		newBlobStoreResource,
+		newBlobStoreSharingResource,
 		newCleanupPolicyResource,
 		newClusterResource,
 		newOrganizationResource,
@@ -180,6 +181,7 @@ func (p *alvenia) DataSources(
 ) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
 		newBlobStoreDataSource,
+		newBlobStoreSharingDataSource,
 		newCleanupPolicyDataSource,
 		newClusterDataSource,
 		newOrganizationDataSource,

@@ -60,10 +60,16 @@ type s3ResourceModel struct {
 }
 
 type blobStoreModel struct {
-	Organization types.String `tfsdk:"organization"`
-	Name         types.String `tfsdk:"name"`
-	File         *fileModel   `tfsdk:"file"`
-	S3           *s3Model     `tfsdk:"s3"`
+	Organization types.String         `tfsdk:"organization"`
+	Name         types.String         `tfsdk:"name"`
+	File         *fileModel           `tfsdk:"file"`
+	S3           *s3Model             `tfsdk:"s3"`
+	Usage        *blobStoreUsageModel `tfsdk:"usage"`
+}
+
+type blobStoreUsageModel struct {
+	BlobCount types.Int64 `tfsdk:"blob_count"`
+	Size      types.Int64 `tfsdk:"size"`
 }
 
 type blobStoreResourceModel struct {
@@ -129,15 +135,16 @@ func (m *s3Model) fill(
 	m.SpoolDir = servedPath(org, m.SpoolDir, c.SpoolDir)
 }
 
-// fill reads what the API answers into m, whose present settings say how the configuration writes the paths.
+// fill reads what the API answers into m, whose present settings say how the configuration writes the paths, and returns
+// what the blob store holds.
 func (m *blobStoreResourceModel) fill(
 	diags *diag.Diagnostics,
 	b client.BlobStore,
-) {
+) (usage *client.BlobStoreUsage) {
 	v, err := b.ValueByDiscriminator()
 	if err != nil {
 		diags.AddError("Unknown blob store type", err.Error())
-		return
+		return nil
 	}
 	switch store := v.(type) {
 	case client.FileBlobStore:
@@ -146,13 +153,16 @@ func (m *blobStoreResourceModel) fill(
 		}
 		m.File.Path = servedPath(m.Organization, m.File.Path, &store.Config.Path)
 		m.S3 = nil
+		usage = store.Usage
 	case client.S3BlobStore:
 		if m.S3 == nil {
 			m.S3 = &s3ResourceModel{}
 		}
 		m.S3.fill(m.Organization, store.Config)
 		m.File = nil
+		usage = store.Usage
 	}
+	return usage
 }
 
 type blobStoreResource struct {
@@ -470,6 +480,14 @@ func (d *blobStoreDataSource) Schema(
 					"spool_dir":  dsschema.StringAttribute{Computed: true, MarkdownDescription: "Holds uploads while they are hashed; the system temporary directory when null."},
 				},
 			},
+			"usage": dsschema.SingleNestedAttribute{
+				Computed:            true,
+				MarkdownDescription: "What the blob store holds.",
+				Attributes: map[string]dsschema.Attribute{
+					"blob_count": dsschema.Int64Attribute{Computed: true, MarkdownDescription: "How many blobs, one shared by several files counted once."},
+					"size":       dsschema.Int64Attribute{Computed: true, MarkdownDescription: "Their size in bytes."},
+				},
+			},
 		},
 	}
 }
@@ -489,7 +507,9 @@ func (d *blobStoreDataSource) Read(
 		return
 	}
 	read := blobStoreResourceModel{Organization: m.Organization, Name: m.Name}
-	read.fill(&resp.Diagnostics, *got.JSON200)
+	if usage := read.fill(&resp.Diagnostics, *got.JSON200); usage != nil {
+		m.Usage = &blobStoreUsageModel{BlobCount: types.Int64Value(usage.BlobCount), Size: types.Int64Value(usage.Size)}
+	}
 	m.File = read.File
 	if read.S3 != nil {
 		m.S3 = &read.S3.s3Model
