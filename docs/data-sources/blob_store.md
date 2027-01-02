@@ -31,6 +31,7 @@ data "alvenia_blob_store" "main" {
 
 - `file` (Attributes) A blob store on the disks of the server, which a hosted offer refuses. (see [below for nested schema](#nestedatt--file))
 - `s3` (Attributes) A blob store in a bucket of an S3-compatible service. (see [below for nested schema](#nestedatt--s3))
+- `usage` (Attributes) What the blob store holds. (see [below for nested schema](#nestedatt--usage))
 
 <a id="nestedatt--file"></a>
 ### Nested Schema for `file`
@@ -52,3 +53,12 @@ Read-Only:
 - `prefix` (String) Put before every object key.
 - `region` (String) The region of the bucket.
 - `spool_dir` (String) Holds uploads while they are hashed; the system temporary directory when null.
+
+
+<a id="nestedatt--usage"></a>
+### Nested Schema for `usage`
+
+Read-Only:
+
+- `blob_count` (Number) How many blobs, one shared by several files counted once.
+- `size` (Number) Their size in bytes.

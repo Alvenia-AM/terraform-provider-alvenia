@@ -4,6 +4,20 @@ Every notable change of the provider is listed here, newest first, in the format
 
 ## [Unreleased]
 
+The provider follows the API as it is after Alvenia 0.1.0-rc.3: the server must be a later version.
+
+### Added
+
+- Resource and data source `alvenia_cleanup_policy`: what Alvenia deletes in the repositories naming the policy, and what it keeps.
+- Resource and data source `alvenia_cluster`: a Kubernetes cluster whose images the cleanup spares. The data source tells how its last scan went.
+- Resource and data source `alvenia_blob_store_sharing`: the organizations below its owner a blob store serves. A warning names the repositories a withdrawn sharing leaves in it.
+- `alvenia_repository`: `remote_certificate`, the client certificate a proxy presents to its remote; `signing_key_wo`, `signing_algorithm`, `signing_key_wo_version` and `signing_key_transition_days`, the key a repository signs its indexes with and its replacement; `signing_keys` and `upload_limit_bytes`, read from the server.
+- Data sources `alvenia_repository` and `alvenia_blob_store`: `usage`, what each holds.
+
+### Removed
+
+- Breaking: `cleanup_unused_days` of `alvenia_repository`, which the API no longer has. Alvenia turned each value into a policy named `unused-<N>-days`, attached to the repository: import it as an `alvenia_cleanup_policy` and name it in `cleanup_policies`, or the next apply detaches it.
+
 ## [0.1.0-rc.2] - 2027-01-02
 
 ### Added

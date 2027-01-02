@@ -63,7 +63,7 @@ func (p *alvenia) Schema(
 	resp *provider.SchemaResponse,
 ) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Configures [Alvenia](https://github.com/Alvenia-AM/alvenia), the European artifact repository manager: blob stores, repositories, users, and what they may reach.",
+		MarkdownDescription: "Configures [Alvenia](https://github.com/Alvenia-AM/alvenia), the European artifact repository manager: blob stores, repositories and their cleanup, users, and what they may reach.",
 		Attributes: map[string]schema.Attribute{
 			"url": schema.StringAttribute{
 				Optional:            true,
@@ -165,6 +165,9 @@ func (p *alvenia) Resources(
 ) []func() resource.Resource {
 	return []func() resource.Resource{
 		newBlobStoreResource,
+		newBlobStoreSharingResource,
+		newCleanupPolicyResource,
+		newClusterResource,
 		newOrganizationResource,
 		newOrganizationMemberResource,
 		newRepositoryResource,
@@ -178,6 +181,9 @@ func (p *alvenia) DataSources(
 ) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
 		newBlobStoreDataSource,
+		newBlobStoreSharingDataSource,
+		newCleanupPolicyDataSource,
+		newClusterDataSource,
 		newOrganizationDataSource,
 		newOrganizationMemberDataSource,
 		newRepositoryDataSource,

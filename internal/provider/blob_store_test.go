@@ -36,6 +36,8 @@ data "alvenia_blob_store" "test" {
 				resource.TestCheckResourceAttr("alvenia_blob_store.test", "file.path", name),
 				resource.TestCheckResourceAttr("data.alvenia_blob_store.test", "file.path", served),
 				resource.TestCheckNoResourceAttr("data.alvenia_blob_store.test", "s3.bucket"),
+				resource.TestCheckResourceAttr("data.alvenia_blob_store.test", "usage.blob_count", "0"),
+				resource.TestCheckResourceAttr("data.alvenia_blob_store.test", "usage.size", "0"),
 			),
 		},
 		unchanged(config(name)),

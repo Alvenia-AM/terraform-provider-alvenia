@@ -35,13 +35,44 @@ output "npm_registry" {
 
 - `anonymous_read` (Boolean) Clients without credentials may read the repository.
 - `blob_store` (String) The name of the blob store holding the content, of the organization or shared by one above it.
-- `cleanup_unused_days` (Number) Files not downloaded for this many days are deleted; none are when 0.
+- `cleanup_policies` (Set of String) The names of the cleanup policies of the organization that apply to the repository, each for its format or for every format.
 - `format` (String) The format: `raw`, `maven2`, `npm`, `docker`, `pypi`, `helm`, `go`, `gitlfs`, `r`, `conda`, `composer`, `cargo`, `nuget`, `conan`, `rubygems`, `apt`, `yum`, `terraform`, `alpine`, `swift` or `huggingface`.
 - `max_upload_bytes` (Number) The size in bytes an upload to a hosted repository may reach; the default of the format when 0.
 - `members` (List of String) The repositories of a group, of its format and organization, in the order they are tried.
 - `metadata_max_age_seconds` (Number) How long a proxy trusts a cached index before asking its remote again, in seconds.
 - `not_found_cache_seconds` (Number) How long a proxy remembers a path its remote lacks, in seconds; 0 asks every time.
 - `remote_auth_type` (String) The type of the credentials a proxy sends its remote, `basic` or `bearer`; null when it sends none.
+- `remote_certificate` (Attributes) The client certificate a proxy presents to its remote over TLS, and to no other host. Null when it presents none. (see [below for nested schema](#nestedatt--remote_certificate))
 - `remote_url` (String) The remote a proxy serves, over HTTP or HTTPS.
+- `signing_keys` (Attributes List) The keys a hosted repository or a group signs its indexes with, the current one first, for the formats that sign: `apt`, `yum`, `terraform` and `alpine`. Clients import them from `public.key` in the repository. (see [below for nested schema](#nestedatt--signing_keys))
 - `type` (String) `hosted` holds what you publish, `proxy` caches a remote, `group` serves several repositories at one address.
+- `upload_limit_bytes` (Number) The size in bytes an upload to a hosted repository may reach in the end: `max_upload_bytes` or the default of the format, capped by the ceiling of the server.
 - `url` (String) The path clients use, relative to the address of the server.
+- `usage` (Attributes) What the repository holds. (see [below for nested schema](#nestedatt--usage))
+
+<a id="nestedatt--remote_certificate"></a>
+### Nested Schema for `remote_certificate`
+
+Read-Only:
+
+- `fingerprint` (String) The SHA-256 of the certificate, in lowercase hex.
+- `not_after` (String) When the certificate expires (RFC 3339).
+- `subject` (String) The subject of the certificate.
+
+
+<a id="nestedatt--signing_keys"></a>
+### Nested Schema for `signing_keys`
+
+Read-Only:
+
+- `fingerprint` (String) The OpenPGP fingerprint, in uppercase hex.
+- `retires_at` (String) When a key being replaced stops signing (RFC 3339); null for the current key.
+
+
+<a id="nestedatt--usage"></a>
+### Nested Schema for `usage`
+
+Read-Only:
+
+- `asset_count` (Number) How many files.
+- `size` (Number) Their size in bytes, as clients see it.
