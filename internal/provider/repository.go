@@ -11,6 +11,7 @@ import (
 
 	"github.com/alvenia-am/alvenia/api/client"
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -43,8 +44,13 @@ var typeSettings = []struct {
 	{"remote_auth", []string{proxy}, false},
 	{"metadata_max_age_seconds", []string{proxy}, false},
 	{"not_found_cache_seconds", []string{proxy}, false},
+	{"remote_certificate", []string{proxy}, false},
 	{"cleanup_policies", []string{hosted, proxy}, false},
 	{"max_upload_bytes", []string{hosted}, false},
+	{"signing_key_wo", []string{hosted, group}, false},
+	{"signing_key_wo_version", []string{hosted, group}, false},
+	{"signing_algorithm", []string{hosted, group}, false},
+	{"signing_key_transition_days", []string{hosted, group}, false},
 	{"members", []string{group}, true},
 }
 
@@ -78,6 +84,14 @@ const (
 	anonymousReadText   = "Clients without credentials may read the repository."
 	cleanupText         = "The names of the cleanup policies of the organization that apply to the repository, each for its format or for every format."
 	maxUploadText       = "The size in bytes an upload to a hosted repository may reach; the default of the format when 0."
+	uploadLimitText     = "The size in bytes an upload to a hosted repository may reach in the end: `max_upload_bytes` or the default of the format, capped by the ceiling of the server."
+	certificateText     = "The client certificate a proxy presents to its remote over TLS, and to no other host."
+	subjectText         = "The subject of the certificate."
+	notAfterText        = "When the certificate expires (RFC 3339)."
+	certificateSumText  = "The SHA-256 of the certificate, in lowercase hex."
+	signingKeysText     = "The keys a hosted repository or a group signs its indexes with, the current one first, for the formats that sign: `apt`, `yum`, `terraform` and `alpine`. Clients import them from `public.key` in the repository."
+	fingerprintText     = "The OpenPGP fingerprint, in uppercase hex."
+	retiresAtText       = "When a key being replaced stops signing (RFC 3339); null for the current key."
 	membersText         = "The repositories of a group, of its format and organization, in the order they are tried."
 	repositoryURLText   = "The path clients use, relative to the address of the server."
 	replacesText        = " Changing it replaces the repository, **deleting its content**."
@@ -95,6 +109,8 @@ type repositoryModel struct {
 	AnonymousRead         types.Bool   `tfsdk:"anonymous_read"`
 	CleanupPolicies       types.Set    `tfsdk:"cleanup_policies"`
 	MaxUploadBytes        types.Int64  `tfsdk:"max_upload_bytes"`
+	UploadLimitBytes      types.Int64  `tfsdk:"upload_limit_bytes"`
+	SigningKeys           types.List   `tfsdk:"signing_keys"`
 	Members               types.List   `tfsdk:"members"`
 	URL                   types.String `tfsdk:"url"`
 }
@@ -106,14 +122,46 @@ type remoteAuthModel struct {
 	SecretWOVersion types.Int64  `tfsdk:"secret_wo_version"`
 }
 
+// certificateInfoModel is what the API answers of a client certificate.
+type certificateInfoModel struct {
+	Subject     types.String `tfsdk:"subject"`
+	NotAfter    types.String `tfsdk:"not_after"`
+	Fingerprint types.String `tfsdk:"fingerprint"`
+}
+
+type remoteCertificateModel struct {
+	certificateInfoModel
+	Certificate  types.String `tfsdk:"certificate"`
+	PrivateKeyWO types.String `tfsdk:"private_key_wo"`
+}
+
+type signingKeyModel struct {
+	Fingerprint types.String `tfsdk:"fingerprint"`
+	RetiresAt   types.String `tfsdk:"retires_at"`
+}
+
+var signingKeyType = types.ObjectType{AttrTypes: map[string]attr.Type{"fingerprint": types.StringType, "retires_at": types.StringType}}
+
+type repositoryUsageModel struct {
+	AssetCount types.Int64 `tfsdk:"asset_count"`
+	Size       types.Int64 `tfsdk:"size"`
+}
+
 type repositoryResourceModel struct {
 	repositoryModel
-	RemoteAuth *remoteAuthModel `tfsdk:"remote_auth"`
+	RemoteAuth               *remoteAuthModel        `tfsdk:"remote_auth"`
+	RemoteCertificate        *remoteCertificateModel `tfsdk:"remote_certificate"`
+	SigningKeyWO             types.String            `tfsdk:"signing_key_wo"`
+	SigningKeyWOVersion      types.Int64             `tfsdk:"signing_key_wo_version"`
+	SigningAlgorithm         types.String            `tfsdk:"signing_algorithm"`
+	SigningKeyTransitionDays types.Int64             `tfsdk:"signing_key_transition_days"`
 }
 
 type repositoryDataSourceModel struct {
 	repositoryModel
-	RemoteAuthType types.String `tfsdk:"remote_auth_type"`
+	RemoteAuthType    types.String          `tfsdk:"remote_auth_type"`
+	RemoteCertificate *certificateInfoModel `tfsdk:"remote_certificate"`
+	Usage             *repositoryUsageModel `tfsdk:"usage"`
 }
 
 // number is a setting of the API: null for a type of repository that has none, else zero when it is left out.
@@ -157,6 +205,8 @@ func (m *repositoryModel) fill(
 	m.AnonymousRead = types.BoolValue(r.AnonymousRead)
 	m.CleanupPolicies = nameSet(ctx, diags, m.CleanupPolicies, r.CleanupPolicies)
 	m.MaxUploadBytes = number(has(string(r.Type), "max_upload_bytes"), r.MaxUploadBytes)
+	m.UploadLimitBytes = types.Int64PointerValue(r.UploadLimitBytes)
+	m.fillSigningKeys(ctx, diags, r.SigningKeys)
 	m.Members = types.ListNull(types.StringType)
 	if r.Members != nil {
 		members, d := types.ListValueFrom(ctx, types.StringType, *r.Members)
@@ -166,7 +216,36 @@ func (m *repositoryModel) fill(
 	m.URL = types.StringValue(r.Url)
 }
 
-// fill keeps of the credentials what the API does not answer, as long as their type is the one it answers.
+func (m *repositoryModel) fillSigningKeys(
+	ctx context.Context,
+	diags *diag.Diagnostics,
+	keys *[]client.SigningKey,
+) {
+	m.SigningKeys = types.ListNull(signingKeyType)
+	if keys == nil {
+		return
+	}
+	models := make([]signingKeyModel, len(*keys))
+	for i, key := range *keys {
+		models[i] = signingKeyModel{Fingerprint: types.StringValue(key.Fingerprint), RetiresAt: instant(key.RetiresAt)}
+	}
+	list, d := types.ListValueFrom(ctx, signingKeyType, models)
+	diags.Append(d...)
+	m.SigningKeys = list
+}
+
+func certificateInfo(
+	c client.RemoteCertificateInfo,
+) certificateInfoModel {
+	return certificateInfoModel{
+		Subject:     types.StringValue(c.Subject),
+		NotAfter:    instant(&c.NotAfter),
+		Fingerprint: types.StringValue(c.Fingerprint),
+	}
+}
+
+// fill keeps what the API does not answer: of the credentials, as long as their type is the one it answers; of the
+// certificate, as long as its fingerprint is, or is not known yet.
 func (m *repositoryResourceModel) fill(
 	ctx context.Context,
 	diags *diag.Diagnostics,
@@ -179,6 +258,15 @@ func (m *repositoryResourceModel) fill(
 	case m.RemoteAuth == nil || m.RemoteAuth.Type.ValueString() != string(*r.RemoteAuthType):
 		m.RemoteAuth = &remoteAuthModel{Type: types.StringValue(string(*r.RemoteAuthType))}
 	}
+	if r.RemoteCertificate == nil {
+		m.RemoteCertificate = nil
+		return
+	}
+	presented := &remoteCertificateModel{certificateInfoModel: certificateInfo(*r.RemoteCertificate)}
+	if sent := m.RemoteCertificate; sent != nil && (sent.Fingerprint.IsUnknown() || sent.Fingerprint.Equal(presented.Fingerprint)) {
+		presented.Certificate = sent.Certificate
+	}
+	m.RemoteCertificate = presented
 }
 
 // setDefaults plans the settings config leaves out: Terraform would otherwise keep those of the state, so removing one
@@ -205,17 +293,43 @@ func (m *repositoryModel) setDefaults(
 	}
 }
 
+// replaces reports whether m is another repository than state, which a plan replaces.
+func (m *repositoryModel) replaces(
+	state repositoryModel,
+) bool {
+	return !m.Organization.Equal(state.Organization) || !m.Name.Equal(state.Name) || !m.Format.Equal(state.Format) || !m.Type.Equal(state.Type)
+}
+
 // refuseMove adds to diags the change of the blob store of a repository; one not known yet is checked again when the
 // change is applied.
 func (m *repositoryModel) refuseMove(
 	diags *diag.Diagnostics,
 	state repositoryModel,
 ) {
-	replaced := !m.Organization.Equal(state.Organization) || !m.Name.Equal(state.Name) || !m.Format.Equal(state.Format) || !m.Type.Equal(state.Type)
-	if replaced || m.BlobStore.IsUnknown() || m.BlobStore.Equal(state.BlobStore) {
+	if m.BlobStore.IsUnknown() || m.BlobStore.Equal(state.BlobStore) {
 		return
 	}
 	diags.AddAttributeError(path.Root("blob_store"), "Alvenia cannot move a repository to another blob store", fmt.Sprintf("The content of the repository is in %q. Declare another repository, under another name, in the new blob store.", state.BlobStore.ValueString()))
+}
+
+// renewsSigningKey reports whether m gives the repository of state a new signing key: its version says so, as it does for
+// a secret.
+func (m *repositoryResourceModel) renewsSigningKey(
+	state repositoryResourceModel,
+) bool {
+	return !m.SigningKeyWOVersion.IsNull() && !m.SigningKeyWOVersion.Equal(state.SigningKeyWOVersion)
+}
+
+// refuseUnusedAlgorithm adds to diags an algorithm that no new key applies: the state would name one the current key may
+// not have. An algorithm not known yet is checked again when the change is applied.
+func (m *repositoryResourceModel) refuseUnusedAlgorithm(
+	diags *diag.Diagnostics,
+	state repositoryResourceModel,
+) {
+	if m.SigningAlgorithm.IsNull() || m.SigningAlgorithm.IsUnknown() || m.SigningAlgorithm.Equal(state.SigningAlgorithm) || m.renewsSigningKey(state) {
+		return
+	}
+	diags.AddAttributeError(path.Root("signing_algorithm"), "The algorithm is the one of a new signing key", "Change signing_key_wo_version too, which replaces the key of the repository, or leave signing_algorithm out to keep the current key.")
 }
 
 // credentials is how the API takes those of m, secret coming from the configuration, its only place.
@@ -236,9 +350,10 @@ type repositoryResource struct {
 }
 
 var (
-	_ resource.ResourceWithImportState    = &repositoryResource{}
-	_ resource.ResourceWithModifyPlan     = &repositoryResource{}
-	_ resource.ResourceWithValidateConfig = &repositoryResource{}
+	_ resource.ResourceWithConfigValidators = &repositoryResource{}
+	_ resource.ResourceWithImportState      = &repositoryResource{}
+	_ resource.ResourceWithModifyPlan       = &repositoryResource{}
+	_ resource.ResourceWithValidateConfig   = &repositoryResource{}
 )
 
 func newRepositoryResource() resource.Resource {
@@ -317,6 +432,25 @@ func (r *repositoryResource) Schema(
 					},
 				},
 			},
+			"remote_certificate": schema.SingleNestedAttribute{
+				Optional:            true,
+				MarkdownDescription: certificateText,
+				Attributes: map[string]schema.Attribute{
+					"certificate": schema.StringAttribute{
+						Required:            true,
+						MarkdownDescription: "The PEM chain, the certificate of the proxy first. Alvenia answers its fingerprint only: one changed elsewhere is planned again.",
+					},
+					"private_key_wo": schema.StringAttribute{
+						Required:            true,
+						Sensitive:           true,
+						WriteOnly:           true,
+						MarkdownDescription: "The unencrypted PEM private key of the certificate, never stored in the state nor in the plan. It is sent when `certificate` changes, a new key needing a new certificate.",
+					},
+					"subject":     schema.StringAttribute{Computed: true, MarkdownDescription: subjectText},
+					"not_after":   schema.StringAttribute{Computed: true, MarkdownDescription: notAfterText},
+					"fingerprint": schema.StringAttribute{Computed: true, MarkdownDescription: certificateSumText},
+				},
+			},
 			"metadata_max_age_seconds": schema.Int64Attribute{
 				Optional:            true,
 				Computed:            true,
@@ -343,6 +477,35 @@ func (r *repositoryResource) Schema(
 				Computed:            true,
 				MarkdownDescription: maxUploadText + " 0 by default.",
 			},
+			"upload_limit_bytes": schema.Int64Attribute{Computed: true, MarkdownDescription: uploadLimitText},
+			"signing_key_wo": schema.StringAttribute{
+				Optional:            true,
+				Sensitive:           true,
+				WriteOnly:           true,
+				MarkdownDescription: "The armored OpenPGP private key, without a passphrase, a hosted repository or a group signs its indexes with, never stored in the state nor in the plan. Alvenia generates one when left out. A later change is sent when `signing_key_wo_version` changes.",
+				Validators:          []validator.String{stringvalidator.LengthAtLeast(1)},
+			},
+			"signing_key_wo_version": schema.Int64Attribute{
+				Optional:            true,
+				MarkdownDescription: "To change to replace the signing key, by `signing_key_wo` or, when it is left out, by one Alvenia generates. Setting it on an existing repository, an imported one included, replaces its key too. **Clients must then import the new key.**",
+			},
+			"signing_algorithm": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "The algorithm of a key Alvenia generates, `ed25519` or `rsa4096`; the first its clients verify when left out. It changes with `signing_key_wo_version` only.",
+				Validators:          []validator.String{stringvalidator.OneOf(string(client.Ed25519), string(client.Rsa4096))},
+			},
+			"signing_key_transition_days": schema.Int64Attribute{
+				Optional:            true,
+				MarkdownDescription: "How many days a replaced key signs on, so that clients can import the new one, 365 at most. Left out or 0, as after a leak, every older key is dropped at once.",
+			},
+			"signing_keys": schema.ListNestedAttribute{
+				Computed:            true,
+				MarkdownDescription: signingKeysText,
+				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+					"fingerprint": schema.StringAttribute{Computed: true, MarkdownDescription: fingerprintText},
+					"retires_at":  schema.StringAttribute{Computed: true, MarkdownDescription: retiresAtText},
+				}},
+			},
 			"members": schema.ListAttribute{
 				Optional:            true,
 				ElementType:         types.StringType,
@@ -356,6 +519,12 @@ func (r *repositoryResource) Schema(
 			},
 		},
 	}
+}
+
+func (r *repositoryResource) ConfigValidators(
+	_ context.Context,
+) []resource.ConfigValidator {
+	return []resource.ConfigValidator{resourcevalidator.Conflicting(path.MatchRoot("signing_key_wo"), path.MatchRoot("signing_algorithm"))}
 }
 
 // formatValidator checks a format against those of the API the client was generated from.
@@ -429,14 +598,33 @@ func (r *repositoryResource) ModifyPlan(
 		return
 	}
 	plan.setDefaults(config.repositoryModel)
+	if !req.State.Raw.IsNull() {
+		var state repositoryResourceModel
+		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		plan.compare(&resp.Diagnostics, state)
+	}
 	resp.Diagnostics.Append(resp.Plan.Set(ctx, plan)...)
-	if req.State.Raw.IsNull() {
+}
+
+// compare adds to diags what a plan may not change in the repository of state, and what its clients must know of.
+func (m *repositoryResourceModel) compare(
+	diags *diag.Diagnostics,
+	state repositoryResourceModel,
+) {
+	if m.replaces(state.repositoryModel) {
 		return
 	}
-	var state repositoryResourceModel
-	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
-	if !resp.Diagnostics.HasError() {
-		plan.refuseMove(&resp.Diagnostics, state.repositoryModel)
+	m.refuseMove(diags, state.repositoryModel)
+	m.refuseUnusedAlgorithm(diags, state)
+	if m.renewsSigningKey(state) {
+		diags.AddAttributeWarning(path.Root("signing_key_wo_version"), "The signing key of the repository is replaced", "Its clients must import the new one, from public.key in the repository.")
+	}
+	// A limit removed from the configuration is planned after Terraform decided which computed values may change.
+	if !m.MaxUploadBytes.Equal(state.MaxUploadBytes) {
+		m.UploadLimitBytes = types.Int64Unknown()
 	}
 }
 
@@ -479,13 +667,15 @@ func (m *repositoryResourceModel) creation(
 	switch m.Type.ValueString() {
 	case hosted:
 		return body, body.FromHostedRepositoryCreate(client.HostedRepositoryCreate{
-			Name:            name,
-			Format:          format,
-			Type:            client.HostedRepositoryCreateTypeHosted,
-			BlobStore:       m.BlobStore.ValueString(),
-			AnonymousRead:   m.AnonymousRead.ValueBoolPointer(),
-			CleanupPolicies: namesIn(ctx, diags, m.CleanupPolicies),
-			MaxUploadBytes:  m.MaxUploadBytes.ValueInt64Pointer(),
+			Name:             name,
+			Format:           format,
+			Type:             client.HostedRepositoryCreateTypeHosted,
+			BlobStore:        m.BlobStore.ValueString(),
+			AnonymousRead:    m.AnonymousRead.ValueBoolPointer(),
+			CleanupPolicies:  namesIn(ctx, diags, m.CleanupPolicies),
+			MaxUploadBytes:   m.MaxUploadBytes.ValueInt64Pointer(),
+			SigningKey:       config.SigningKeyWO.ValueStringPointer(),
+			SigningAlgorithm: m.algorithm(),
 		})
 	case proxy:
 		request := client.ProxyRepositoryCreate{
@@ -502,16 +692,33 @@ func (m *repositoryResourceModel) creation(
 		if m.RemoteAuth != nil {
 			request.RemoteAuth = m.RemoteAuth.credentials(config.RemoteAuth.SecretWO)
 		}
+		if m.RemoteCertificate != nil {
+			request.RemoteCertificate = m.RemoteCertificate.pair(config.RemoteCertificate.PrivateKeyWO)
+		}
 		return body, body.FromProxyRepositoryCreate(request)
 	default:
 		return body, body.FromGroupRepositoryCreate(client.GroupRepositoryCreate{
-			Name:          name,
-			Format:        format,
-			Type:          client.GroupRepositoryCreateTypeGroup,
-			AnonymousRead: m.AnonymousRead.ValueBoolPointer(),
-			Members:       m.memberNames(ctx, diags),
+			Name:             name,
+			Format:           format,
+			Type:             client.GroupRepositoryCreateTypeGroup,
+			AnonymousRead:    m.AnonymousRead.ValueBoolPointer(),
+			Members:          m.memberNames(ctx, diags),
+			SigningKey:       config.SigningKeyWO.ValueStringPointer(),
+			SigningAlgorithm: m.algorithm(),
 		})
 	}
+}
+
+// algorithm is the one of the key to generate, nil to let Alvenia choose it.
+func (m *repositoryResourceModel) algorithm() *client.SigningAlgorithm {
+	return (*client.SigningAlgorithm)(m.SigningAlgorithm.ValueStringPointer())
+}
+
+// pair is how the API takes the certificate of m, key coming from the configuration, its only place.
+func (m *remoteCertificateModel) pair(
+	key types.String,
+) *client.RemoteCertificate {
+	return &client.RemoteCertificate{Certificate: m.Certificate.ValueStringPointer(), PrivateKey: key.ValueStringPointer()}
 }
 
 // memberNames are the members of a group, never nil: the API refuses null where a group has none.
@@ -559,6 +766,7 @@ func (r *repositoryResource) Update(
 		return
 	}
 	plan.refuseMove(&resp.Diagnostics, state.repositoryModel)
+	plan.refuseUnusedAlgorithm(&resp.Diagnostics, state)
 	body, err := plan.change(ctx, &resp.Diagnostics, state, config)
 	if err != nil {
 		resp.Diagnostics.AddError("Cannot update the repository", err.Error())
@@ -580,12 +788,23 @@ func (r *repositoryResource) Update(
 		}
 		current = set.JSON200
 	}
+	if plan.renewsSigningKey(state) {
+		added, err := r.api.AddSigningKeyWithResponse(ctx, org, name, client.SigningKeyChange{
+			SigningKey:       config.SigningKeyWO.ValueStringPointer(),
+			SigningAlgorithm: plan.algorithm(),
+			TransitionDays:   whole(plan.SigningKeyTransitionDays),
+		})
+		if !answered(&resp.Diagnostics, "replace the signing key", added, err, http.StatusCreated) {
+			return
+		}
+		current.SigningKeys = added.JSON201
+	}
 	plan.fill(ctx, &resp.Diagnostics, *current)
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
-// change is the request taking the settings of state to m; credentials that stay the same are left out, which keeps
-// them.
+// change is the request taking the settings of state to m; credentials and a certificate that stay the same are left
+// out, which keeps them.
 func (m *repositoryResourceModel) change(
 	ctx context.Context,
 	diags *diag.Diagnostics,
@@ -615,6 +834,13 @@ func (m *repositoryResourceModel) change(
 			request.RemoteAuth = &client.RemoteAuth{Type: client.RemoteAuthTypeNone}
 		case m.RemoteAuth != nil && (state.RemoteAuth == nil || *m.RemoteAuth != *state.RemoteAuth):
 			request.RemoteAuth = m.RemoteAuth.credentials(config.RemoteAuth.SecretWO)
+		}
+		switch {
+		case m.RemoteCertificate == nil && state.RemoteCertificate != nil:
+			removed := true
+			request.RemoteCertificate = &client.RemoteCertificate{Remove: &removed}
+		case m.RemoteCertificate != nil && (state.RemoteCertificate == nil || !m.RemoteCertificate.Certificate.Equal(state.RemoteCertificate.Certificate)):
+			request.RemoteCertificate = m.RemoteCertificate.pair(config.RemoteCertificate.PrivateKeyWO)
 		}
 		return body, body.FromProxyRepositoryUpdate(request)
 	default:
@@ -673,20 +899,46 @@ func (d *repositoryDataSource) Schema(
 	resp.Schema = dsschema.Schema{
 		MarkdownDescription: "Reads a repository of an organization. A setting its type has no use for is null.",
 		Attributes: map[string]dsschema.Attribute{
-			"organization":             dsschema.StringAttribute{Required: true, MarkdownDescription: organizationText},
-			"name":                     dsschema.StringAttribute{Required: true, MarkdownDescription: repositoryNameText},
-			"format":                   dsschema.StringAttribute{Computed: true, MarkdownDescription: formatText},
-			"type":                     dsschema.StringAttribute{Computed: true, MarkdownDescription: repositoryTypeText},
-			"blob_store":               dsschema.StringAttribute{Computed: true, MarkdownDescription: repositoryStoreText},
-			"remote_url":               dsschema.StringAttribute{Computed: true, MarkdownDescription: remoteURLText},
-			"remote_auth_type":         dsschema.StringAttribute{Computed: true, MarkdownDescription: "The type of the credentials a proxy sends its remote, `basic` or `bearer`; null when it sends none."},
+			"organization":     dsschema.StringAttribute{Required: true, MarkdownDescription: organizationText},
+			"name":             dsschema.StringAttribute{Required: true, MarkdownDescription: repositoryNameText},
+			"format":           dsschema.StringAttribute{Computed: true, MarkdownDescription: formatText},
+			"type":             dsschema.StringAttribute{Computed: true, MarkdownDescription: repositoryTypeText},
+			"blob_store":       dsschema.StringAttribute{Computed: true, MarkdownDescription: repositoryStoreText},
+			"remote_url":       dsschema.StringAttribute{Computed: true, MarkdownDescription: remoteURLText},
+			"remote_auth_type": dsschema.StringAttribute{Computed: true, MarkdownDescription: "The type of the credentials a proxy sends its remote, `basic` or `bearer`; null when it sends none."},
+			"remote_certificate": dsschema.SingleNestedAttribute{
+				Computed:            true,
+				MarkdownDescription: certificateText + " Null when it presents none.",
+				Attributes: map[string]dsschema.Attribute{
+					"subject":     dsschema.StringAttribute{Computed: true, MarkdownDescription: subjectText},
+					"not_after":   dsschema.StringAttribute{Computed: true, MarkdownDescription: notAfterText},
+					"fingerprint": dsschema.StringAttribute{Computed: true, MarkdownDescription: certificateSumText},
+				},
+			},
 			"metadata_max_age_seconds": dsschema.Int64Attribute{Computed: true, MarkdownDescription: metadataMaxAgeText},
 			"not_found_cache_seconds":  dsschema.Int64Attribute{Computed: true, MarkdownDescription: notFoundCacheText},
 			"anonymous_read":           dsschema.BoolAttribute{Computed: true, MarkdownDescription: anonymousReadText},
 			"cleanup_policies":         dsschema.SetAttribute{Computed: true, ElementType: types.StringType, MarkdownDescription: cleanupText},
 			"max_upload_bytes":         dsschema.Int64Attribute{Computed: true, MarkdownDescription: maxUploadText},
-			"members":                  dsschema.ListAttribute{Computed: true, ElementType: types.StringType, MarkdownDescription: membersText},
-			"url":                      dsschema.StringAttribute{Computed: true, MarkdownDescription: repositoryURLText},
+			"upload_limit_bytes":       dsschema.Int64Attribute{Computed: true, MarkdownDescription: uploadLimitText},
+			"signing_keys": dsschema.ListNestedAttribute{
+				Computed:            true,
+				MarkdownDescription: signingKeysText,
+				NestedObject: dsschema.NestedAttributeObject{Attributes: map[string]dsschema.Attribute{
+					"fingerprint": dsschema.StringAttribute{Computed: true, MarkdownDescription: fingerprintText},
+					"retires_at":  dsschema.StringAttribute{Computed: true, MarkdownDescription: retiresAtText},
+				}},
+			},
+			"usage": dsschema.SingleNestedAttribute{
+				Computed:            true,
+				MarkdownDescription: "What the repository holds.",
+				Attributes: map[string]dsschema.Attribute{
+					"asset_count": dsschema.Int64Attribute{Computed: true, MarkdownDescription: "How many files."},
+					"size":        dsschema.Int64Attribute{Computed: true, MarkdownDescription: "Their size in bytes, as clients see it."},
+				},
+			},
+			"members": dsschema.ListAttribute{Computed: true, ElementType: types.StringType, MarkdownDescription: membersText},
+			"url":     dsschema.StringAttribute{Computed: true, MarkdownDescription: repositoryURLText},
 		},
 	}
 }
@@ -712,5 +964,12 @@ func (d *repositoryDataSource) Read(
 	}
 	m.fill(ctx, &resp.Diagnostics, r)
 	m.RemoteAuthType = optional(r.RemoteAuthType)
+	if r.RemoteCertificate != nil {
+		info := certificateInfo(*r.RemoteCertificate)
+		m.RemoteCertificate = &info
+	}
+	if r.Usage != nil {
+		m.Usage = &repositoryUsageModel{AssetCount: types.Int64Value(r.Usage.AssetCount), Size: types.Int64Value(r.Usage.Size)}
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, m)...)
 }

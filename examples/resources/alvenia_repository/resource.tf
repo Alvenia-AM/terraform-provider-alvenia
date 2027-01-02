@@ -49,3 +49,15 @@ resource "alvenia_repository" "npm" {
     alvenia_repository.npm_proxy.name,
   ]
 }
+
+# Changing signing_key_wo_version generates another key; the replaced one signs on for a month.
+resource "alvenia_repository" "debian" {
+  organization                = "default"
+  name                        = "debian"
+  format                      = "apt"
+  type                        = "hosted"
+  blob_store                  = "main"
+  signing_algorithm           = "ed25519"
+  signing_key_wo_version      = 1
+  signing_key_transition_days = 30
+}

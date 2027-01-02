@@ -79,10 +79,14 @@ data "alvenia_repository" "test" {
 			Config: config("test", "max_upload_bytes = 1000000\nanonymous_read = true"),
 			Check: resource.ComposeAggregateTestCheckFunc(
 				resource.TestCheckResourceAttr(address, "url", "/repository/default/"+name+"/"),
+				resource.TestCheckResourceAttr(address, "upload_limit_bytes", "1000000"),
+				resource.TestCheckNoResourceAttr(address, "signing_keys.#"),
 				resource.TestCheckNoResourceAttr(address, "metadata_max_age_seconds"),
 				resource.TestCheckResourceAttr("data.alvenia_repository.test", "max_upload_bytes", "1000000"),
 				resource.TestCheckResourceAttr("data.alvenia_repository.test", "anonymous_read", "true"),
 				resource.TestCheckNoResourceAttr("data.alvenia_repository.test", "remote_auth_type"),
+				resource.TestCheckNoResourceAttr("data.alvenia_repository.test", "remote_certificate.subject"),
+				resource.TestCheckResourceAttr("data.alvenia_repository.test", "usage.asset_count", "0"),
 			),
 		},
 		importRepository(address, name),
@@ -91,6 +95,12 @@ data "alvenia_repository" "test" {
 			Config: config("test", "anonymous_read = true"),
 			Check: resource.ComposeAggregateTestCheckFunc(
 				resource.TestCheckResourceAttr(address, "max_upload_bytes", "0"),
+				resource.TestCheckResourceAttrWith(address, "upload_limit_bytes", func(limit string) error {
+					if limit == "0" || limit == "1000000" {
+						return fmt.Errorf("the limit is %s, not the default of the format", limit)
+					}
+					return nil
+				}),
 				resource.TestCheckResourceAttr("data.alvenia_repository.test", "max_upload_bytes", "0"),
 				resource.TestCheckResourceAttr("data.alvenia_repository.test", "anonymous_read", "true"),
 			),
@@ -98,7 +108,6 @@ data "alvenia_repository" "test" {
 		resource.TestStep{
 			Config: config("test", ""),
 			Check: resource.ComposeAggregateTestCheckFunc(
-				resource.TestCheckResourceAttr("data.alvenia_repository.test", "max_upload_bytes", "0"),
 				resource.TestCheckResourceAttr("data.alvenia_repository.test", "anonymous_read", "false"),
 			),
 		},
@@ -237,6 +246,7 @@ resource "alvenia_repository" "test" {
 				resource.TestCheckResourceAttr(address, "members.0", name+"-a"),
 				resource.TestCheckResourceAttr(address, "members.1", name+"-b"),
 				resource.TestCheckNoResourceAttr(address, "blob_store"),
+				resource.TestCheckNoResourceAttr(address, "upload_limit_bytes"),
 			),
 		},
 		importRepository(address, name),
@@ -273,14 +283,17 @@ func TestAccRepositoryRefusesTheSettingsOfAnotherType(t *testing.T) {
 }`
 	}
 	for settings, message := range map[string]string{
-		`format = "raw", type = "hosted"`:                                                              "needs blob_store",
-		`format = "raw", type = "proxy", blob_store = "main"`:                                          "needs remote_url",
-		`format = "raw", type = "group"`:                                                               "needs members",
-		`format = "raw", type = "group", members = [], cleanup_policies = []`:                          "has no cleanup_policies",
-		`format = "raw", type = "hosted", blob_store = "main", remote_url = "https://example.org"`:     "has no remote_url",
-		`format = "floppy", type = "hosted", blob_store = "main"`:                                      "Unknown repository format",
-		`format = "raw", type = "hosted", blob_store = "no-such-store"`:                                "Cannot create the repository",
-		`format = "raw", type = "proxy", blob_store = "m", remote_url = "https://e.org", members = []`: "has no members",
+		`format = "raw", type = "hosted"`:                                                                                        "needs blob_store",
+		`format = "raw", type = "proxy", blob_store = "main"`:                                                                    "needs remote_url",
+		`format = "raw", type = "group"`:                                                                                         "needs members",
+		`format = "raw", type = "group", members = [], cleanup_policies = []`:                                                    "has no cleanup_policies",
+		`format = "apt", type = "proxy", blob_store = "m", remote_url = "https://e.org", signing_algorithm = "ed25519"`:          "has no signing_algorithm",
+		`format = "apt", type = "hosted", blob_store = "main", signing_algorithm = "ed25519", signing_key_wo = "k"`:              "Invalid Attribute Combination",
+		`format = "raw", type = "hosted", blob_store = "main", remote_certificate = { certificate = "c", private_key_wo = "k" }`: "has no remote_certificate",
+		`format = "raw", type = "hosted", blob_store = "main", remote_url = "https://example.org"`:                               "has no remote_url",
+		`format = "floppy", type = "hosted", blob_store = "main"`:                                                                "Unknown repository format",
+		`format = "raw", type = "hosted", blob_store = "no-such-store"`:                                                          "Cannot create the repository",
+		`format = "raw", type = "proxy", blob_store = "m", remote_url = "https://e.org", members = []`:                           "has no members",
 	} {
 		t.Run(message, func(t *testing.T) {
 			acceptance(t, refused(config(strings.ReplaceAll(settings, ", ", "\n  ")), message))
