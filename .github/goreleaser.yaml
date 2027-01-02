@@ -55,6 +55,3 @@ release:
   # Published by the workflow once its provenance is recorded.
   draft: true
   extra_files: *manifest
-
-changelog:
-  disable: true
