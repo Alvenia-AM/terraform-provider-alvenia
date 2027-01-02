@@ -110,25 +110,7 @@ func (r *userResource) ModifyPlan(
 	req resource.ModifyPlanRequest,
 	resp *resource.ModifyPlanResponse,
 ) {
-	if req.Plan.Raw.IsNull() {
-		return
-	}
-	at, version := path.Root("password_wo"), path.Root("password_wo_version")
-	var password types.String
-	var planned, current types.Int64
-	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, at, &password)...)
-	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, version, &planned)...)
-	if !req.State.Raw.IsNull() {
-		resp.Diagnostics.Append(req.State.GetAttribute(ctx, version, &current)...)
-	}
-	if resp.Diagnostics.HasError() {
-		return
-	}
-	if req.State.Raw.IsNull() && password.IsNull() {
-		resp.Diagnostics.AddAttributeError(at, "Missing password", "An account is created with a password.")
-		return
-	}
-	refuseUnsentSecret(&resp.Diagnostics, at, password, planned, current)
+	requireSecret(ctx, req, resp, "password_wo", "password_wo_version", "An account is created with a password.")
 }
 
 func (r *userResource) Create(

@@ -19,6 +19,12 @@ variable "npm_token" {
   ephemeral = true
 }
 
+resource "alvenia_cleanup_policy" "unused" {
+  organization = "default"
+  name         = "unused-90-days"
+  unused_days  = 90
+}
+
 resource "alvenia_repository" "npm_hosted" {
   organization = "default"
   name         = "npm-hosted"
@@ -32,13 +38,13 @@ resource "alvenia_repository" "npm_hosted" {
 }
 
 resource "alvenia_repository" "npm_proxy" {
-  organization        = "default"
-  name                = "npm-proxy"
-  format              = "npm"
-  type                = "proxy"
-  blob_store          = "main"
-  remote_url          = "https://registry.npmjs.org"
-  cleanup_unused_days = 90
+  organization     = "default"
+  name             = "npm-proxy"
+  format           = "npm"
+  type             = "proxy"
+  blob_store       = "main"
+  remote_url       = "https://registry.npmjs.org"
+  cleanup_policies = [alvenia_cleanup_policy.unused.name]
 
   remote_auth = {
     type              = "bearer"
@@ -74,7 +80,7 @@ resource "alvenia_repository" "npm" {
 
 - `anonymous_read` (Boolean) Clients without credentials may read the repository. `false` by default.
 - `blob_store` (String) The name of the blob store holding the content, of the organization or shared by one above it. Required for a hosted repository and a proxy. Alvenia cannot move a repository: a plan changing it is refused.
-- `cleanup_unused_days` (Number) Files not downloaded for this many days are deleted; none are when 0. 0 by default; a group has none.
+- `cleanup_policies` (Set of String) The names of the cleanup policies of the organization that apply to the repository, each for its format or for every format. Nothing is cleaned when left out; a group has none.
 - `max_upload_bytes` (Number) The size in bytes an upload to a hosted repository may reach; the default of the format when 0. 0 by default.
 - `members` (List of String) The repositories of a group, of its format and organization, in the order they are tried. Required for a group.
 - `metadata_max_age_seconds` (Number) How long a proxy trusts a cached index before asking its remote again, in seconds. A day (86400) by default, a year at most.

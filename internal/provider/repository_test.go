@@ -76,10 +76,9 @@ data "alvenia_repository" "test" {
 	acceptance(
 		t,
 		resource.TestStep{
-			Config: config("test", "cleanup_unused_days = 30\nmax_upload_bytes = 1000000\nanonymous_read = true"),
+			Config: config("test", "max_upload_bytes = 1000000\nanonymous_read = true"),
 			Check: resource.ComposeAggregateTestCheckFunc(
 				resource.TestCheckResourceAttr(address, "url", "/repository/default/"+name+"/"),
-				resource.TestCheckResourceAttr(address, "cleanup_unused_days", "30"),
 				resource.TestCheckNoResourceAttr(address, "metadata_max_age_seconds"),
 				resource.TestCheckResourceAttr("data.alvenia_repository.test", "max_upload_bytes", "1000000"),
 				resource.TestCheckResourceAttr("data.alvenia_repository.test", "anonymous_read", "true"),
@@ -89,11 +88,11 @@ data "alvenia_repository" "test" {
 		importRepository(address, name),
 		// A setting removed from the configuration, and it alone, goes back to its default, on the server too.
 		resource.TestStep{
-			Config: config("test", "max_upload_bytes = 1000000\nanonymous_read = true"),
+			Config: config("test", "anonymous_read = true"),
 			Check: resource.ComposeAggregateTestCheckFunc(
-				resource.TestCheckResourceAttr(address, "cleanup_unused_days", "0"),
-				resource.TestCheckResourceAttr("data.alvenia_repository.test", "cleanup_unused_days", "0"),
-				resource.TestCheckResourceAttr("data.alvenia_repository.test", "max_upload_bytes", "1000000"),
+				resource.TestCheckResourceAttr(address, "max_upload_bytes", "0"),
+				resource.TestCheckResourceAttr("data.alvenia_repository.test", "max_upload_bytes", "0"),
+				resource.TestCheckResourceAttr("data.alvenia_repository.test", "anonymous_read", "true"),
 			),
 		},
 		resource.TestStep{
@@ -238,7 +237,6 @@ resource "alvenia_repository" "test" {
 				resource.TestCheckResourceAttr(address, "members.0", name+"-a"),
 				resource.TestCheckResourceAttr(address, "members.1", name+"-b"),
 				resource.TestCheckNoResourceAttr(address, "blob_store"),
-				resource.TestCheckNoResourceAttr(address, "cleanup_unused_days"),
 			),
 		},
 		importRepository(address, name),
@@ -278,11 +276,10 @@ func TestAccRepositoryRefusesTheSettingsOfAnotherType(t *testing.T) {
 		`format = "raw", type = "hosted"`:                                                              "needs blob_store",
 		`format = "raw", type = "proxy", blob_store = "main"`:                                          "needs remote_url",
 		`format = "raw", type = "group"`:                                                               "needs members",
-		`format = "raw", type = "group", members = [], cleanup_unused_days = 1`:                        "has no cleanup_unused_days",
+		`format = "raw", type = "group", members = [], cleanup_policies = []`:                          "has no cleanup_policies",
 		`format = "raw", type = "hosted", blob_store = "main", remote_url = "https://example.org"`:     "has no remote_url",
 		`format = "floppy", type = "hosted", blob_store = "main"`:                                      "Unknown repository format",
 		`format = "raw", type = "hosted", blob_store = "no-such-store"`:                                "Cannot create the repository",
-		`format = "raw", type = "hosted", blob_store = "main", cleanup_unused_days = 36501`:            "36500",
 		`format = "raw", type = "proxy", blob_store = "m", remote_url = "https://e.org", members = []`: "has no members",
 	} {
 		t.Run(message, func(t *testing.T) {

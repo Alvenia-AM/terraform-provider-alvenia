@@ -35,7 +35,7 @@ output "npm_registry" {
 
 - `anonymous_read` (Boolean) Clients without credentials may read the repository.
 - `blob_store` (String) The name of the blob store holding the content, of the organization or shared by one above it.
-- `cleanup_unused_days` (Number) Files not downloaded for this many days are deleted; none are when 0.
+- `cleanup_policies` (Set of String) The names of the cleanup policies of the organization that apply to the repository, each for its format or for every format.
 - `format` (String) The format: `raw`, `maven2`, `npm`, `docker`, `pypi`, `helm`, `go`, `gitlfs`, `r`, `conda`, `composer`, `cargo`, `nuget`, `conan`, `rubygems`, `apt`, `yum`, `terraform`, `alpine`, `swift` or `huggingface`.
 - `max_upload_bytes` (Number) The size in bytes an upload to a hosted repository may reach; the default of the format when 0.
 - `members` (List of String) The repositories of a group, of its format and organization, in the order they are tried.

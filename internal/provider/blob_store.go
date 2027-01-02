@@ -107,13 +107,13 @@ func servedPath(
 }
 
 // optional is a setting the API leaves out, or answers empty, when it has none.
-func optional(
-	v *string,
+func optional[T ~string](
+	v *T,
 ) types.String {
 	if v == nil || *v == "" {
 		return types.StringNull()
 	}
-	return types.StringValue(*v)
+	return types.StringValue(string(*v))
 }
 
 func (m *s3Model) fill(

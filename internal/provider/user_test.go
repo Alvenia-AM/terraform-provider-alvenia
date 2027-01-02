@@ -49,7 +49,7 @@ data "alvenia_user" "test" {
 	const address, first, second = "alvenia_user.test", "the-first-password", "the-second-password"
 	acceptance(
 		t,
-		refused(config(""), "Missing password"),
+		refused(config(""), "An account is created with a password."),
 		// The rules of names and passwords are the server's: its refusal is what is shown.
 		refused(config(`password_wo = "short"`), "minimum string length is 12 (400)"),
 		// Created disabled, in the two calls it takes.

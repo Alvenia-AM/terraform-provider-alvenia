@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/alvenia-am/alvenia/api/client"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -146,4 +147,86 @@ func refuseUnsentSecret(
 	if secret.IsNull() && !planned.IsNull() && !planned.Equal(current) {
 		diags.AddAttributeError(at, "Missing secret", "Its version changes, which sends it: set it too.")
 	}
+}
+
+// requireSecret asks while planning for the secret a resource is created with, or that its version says changed; why is
+// what a creation without it is refused with.
+func requireSecret(
+	ctx context.Context,
+	req resource.ModifyPlanRequest,
+	resp *resource.ModifyPlanResponse,
+	secret string,
+	version string,
+	why string,
+) {
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+	var value types.String
+	var planned, current types.Int64
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root(secret), &value)...)
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root(version), &planned)...)
+	if !req.State.Raw.IsNull() {
+		resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root(version), &current)...)
+	}
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if req.State.Raw.IsNull() && value.IsNull() {
+		resp.Diagnostics.AddAttributeError(path.Root(secret), "Missing secret", why)
+		return
+	}
+	refuseUnsentSecret(&resp.Diagnostics, path.Root(secret), value, planned, current)
+}
+
+// optionalNumber is a number the API leaves out when it has none.
+func optionalNumber(
+	v *int,
+) types.Int64 {
+	if v == nil {
+		return types.Int64Null()
+	}
+	return types.Int64Value(int64(*v))
+}
+
+// instant is a date the API leaves out when it has none.
+func instant(
+	v *time.Time,
+) types.String {
+	if v == nil {
+		return types.StringNull()
+	}
+	return types.StringValue(v.Format(time.RFC3339))
+}
+
+// nameSet is a set of names the API answers; one that holds none stays written as configured, null or empty.
+func nameSet(
+	ctx context.Context,
+	diags *diag.Diagnostics,
+	configured types.Set,
+	answered *[]string,
+) types.Set {
+	if answered == nil || len(*answered) == 0 {
+		if configured.IsNull() {
+			return types.SetNull(types.StringType)
+		}
+		return types.SetValueMust(types.StringType, nil)
+	}
+	names, d := types.SetValueFrom(ctx, types.StringType, *answered)
+	diags.Append(d...)
+	return names
+}
+
+// namesIn are the names of a set of the configuration as the API takes them, nil when there is none.
+func namesIn(
+	ctx context.Context,
+	diags *diag.Diagnostics,
+	set types.Set,
+) *[]string {
+	if set.IsNull() {
+		return nil
+	}
+	names := []string{}
+	diags.Append(set.ElementsAs(ctx, &names, false)...)
+	return &names
 }

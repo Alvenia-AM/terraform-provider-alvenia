@@ -43,7 +43,7 @@ var typeSettings = []struct {
 	{"remote_auth", []string{proxy}, false},
 	{"metadata_max_age_seconds", []string{proxy}, false},
 	{"not_found_cache_seconds", []string{proxy}, false},
-	{"cleanup_unused_days", []string{hosted, proxy}, false},
+	{"cleanup_policies", []string{hosted, proxy}, false},
 	{"max_upload_bytes", []string{hosted}, false},
 	{"members", []string{group}, true},
 }
@@ -76,7 +76,7 @@ const (
 	metadataMaxAgeText  = "How long a proxy trusts a cached index before asking its remote again, in seconds."
 	notFoundCacheText   = "How long a proxy remembers a path its remote lacks, in seconds; 0 asks every time."
 	anonymousReadText   = "Clients without credentials may read the repository."
-	cleanupText         = "Files not downloaded for this many days are deleted; none are when 0."
+	cleanupText         = "The names of the cleanup policies of the organization that apply to the repository, each for its format or for every format."
 	maxUploadText       = "The size in bytes an upload to a hosted repository may reach; the default of the format when 0."
 	membersText         = "The repositories of a group, of its format and organization, in the order they are tried."
 	repositoryURLText   = "The path clients use, relative to the address of the server."
@@ -93,7 +93,7 @@ type repositoryModel struct {
 	MetadataMaxAgeSeconds types.Int64  `tfsdk:"metadata_max_age_seconds"`
 	NotFoundCacheSeconds  types.Int64  `tfsdk:"not_found_cache_seconds"`
 	AnonymousRead         types.Bool   `tfsdk:"anonymous_read"`
-	CleanupUnusedDays     types.Int64  `tfsdk:"cleanup_unused_days"`
+	CleanupPolicies       types.Set    `tfsdk:"cleanup_policies"`
 	MaxUploadBytes        types.Int64  `tfsdk:"max_upload_bytes"`
 	Members               types.List   `tfsdk:"members"`
 	URL                   types.String `tfsdk:"url"`
@@ -155,7 +155,7 @@ func (m *repositoryModel) fill(
 	m.MetadataMaxAgeSeconds = number(has(string(r.Type), "metadata_max_age_seconds"), r.MetadataMaxAgeSeconds)
 	m.NotFoundCacheSeconds = number(has(string(r.Type), "not_found_cache_seconds"), r.NotFoundCacheSeconds)
 	m.AnonymousRead = types.BoolValue(r.AnonymousRead)
-	m.CleanupUnusedDays = number(has(string(r.Type), "cleanup_unused_days"), r.CleanupUnusedDays)
+	m.CleanupPolicies = nameSet(ctx, diags, m.CleanupPolicies, r.CleanupPolicies)
 	m.MaxUploadBytes = number(has(string(r.Type), "max_upload_bytes"), r.MaxUploadBytes)
 	m.Members = types.ListNull(types.StringType)
 	if r.Members != nil {
@@ -197,7 +197,6 @@ func (m *repositoryModel) setDefaults(
 	}{
 		{"metadata_max_age_seconds", &m.MetadataMaxAgeSeconds, config.MetadataMaxAgeSeconds, defaultMetadataMaxAge},
 		{"not_found_cache_seconds", &m.NotFoundCacheSeconds, config.NotFoundCacheSeconds, defaultNotFoundCache},
-		{"cleanup_unused_days", &m.CleanupUnusedDays, config.CleanupUnusedDays, 0},
 		{"max_upload_bytes", &m.MaxUploadBytes, config.MaxUploadBytes, 0},
 	} {
 		if setting.configured.IsNull() {
@@ -334,10 +333,10 @@ func (r *repositoryResource) Schema(
 				Default:             booldefault.StaticBool(false),
 				MarkdownDescription: anonymousReadText + " `false` by default.",
 			},
-			"cleanup_unused_days": schema.Int64Attribute{
+			"cleanup_policies": schema.SetAttribute{
 				Optional:            true,
-				Computed:            true,
-				MarkdownDescription: cleanupText + " 0 by default; a group has none.",
+				ElementType:         types.StringType,
+				MarkdownDescription: cleanupText + " Nothing is cleaned when left out; a group has none.",
 			},
 			"max_upload_bytes": schema.Int64Attribute{
 				Optional:            true,
@@ -480,13 +479,13 @@ func (m *repositoryResourceModel) creation(
 	switch m.Type.ValueString() {
 	case hosted:
 		return body, body.FromHostedRepositoryCreate(client.HostedRepositoryCreate{
-			Name:              name,
-			Format:            format,
-			Type:              client.HostedRepositoryCreateTypeHosted,
-			BlobStore:         m.BlobStore.ValueString(),
-			AnonymousRead:     m.AnonymousRead.ValueBoolPointer(),
-			CleanupUnusedDays: whole(m.CleanupUnusedDays),
-			MaxUploadBytes:    m.MaxUploadBytes.ValueInt64Pointer(),
+			Name:            name,
+			Format:          format,
+			Type:            client.HostedRepositoryCreateTypeHosted,
+			BlobStore:       m.BlobStore.ValueString(),
+			AnonymousRead:   m.AnonymousRead.ValueBoolPointer(),
+			CleanupPolicies: namesIn(ctx, diags, m.CleanupPolicies),
+			MaxUploadBytes:  m.MaxUploadBytes.ValueInt64Pointer(),
 		})
 	case proxy:
 		request := client.ProxyRepositoryCreate{
@@ -498,7 +497,7 @@ func (m *repositoryResourceModel) creation(
 			MetadataMaxAgeSeconds: whole(m.MetadataMaxAgeSeconds),
 			NotFoundCacheSeconds:  whole(m.NotFoundCacheSeconds),
 			AnonymousRead:         m.AnonymousRead.ValueBoolPointer(),
-			CleanupUnusedDays:     whole(m.CleanupUnusedDays),
+			CleanupPolicies:       namesIn(ctx, diags, m.CleanupPolicies),
 		}
 		if m.RemoteAuth != nil {
 			request.RemoteAuth = m.RemoteAuth.credentials(config.RemoteAuth.SecretWO)
@@ -560,7 +559,7 @@ func (r *repositoryResource) Update(
 		return
 	}
 	plan.refuseMove(&resp.Diagnostics, state.repositoryModel)
-	body, err := plan.change(state, config)
+	body, err := plan.change(ctx, &resp.Diagnostics, state, config)
 	if err != nil {
 		resp.Diagnostics.AddError("Cannot update the repository", err.Error())
 	}
@@ -588,6 +587,8 @@ func (r *repositoryResource) Update(
 // change is the request taking the settings of state to m; credentials that stay the same are left out, which keeps
 // them.
 func (m *repositoryResourceModel) change(
+	ctx context.Context,
+	diags *diag.Diagnostics,
 	state repositoryResourceModel,
 	config repositoryResourceModel,
 ) (client.RepositoryUpdate, error) {
@@ -595,10 +596,10 @@ func (m *repositoryResourceModel) change(
 	switch m.Type.ValueString() {
 	case hosted:
 		return body, body.FromHostedRepositoryUpdate(client.HostedRepositoryUpdate{
-			Type:              client.HostedRepositoryUpdateTypeHosted,
-			AnonymousRead:     m.AnonymousRead.ValueBoolPointer(),
-			CleanupUnusedDays: whole(m.CleanupUnusedDays),
-			MaxUploadBytes:    m.MaxUploadBytes.ValueInt64Pointer(),
+			Type:            client.HostedRepositoryUpdateTypeHosted,
+			AnonymousRead:   m.AnonymousRead.ValueBoolPointer(),
+			CleanupPolicies: namesIn(ctx, diags, m.CleanupPolicies),
+			MaxUploadBytes:  m.MaxUploadBytes.ValueInt64Pointer(),
 		})
 	case proxy:
 		request := client.ProxyRepositoryUpdate{
@@ -607,7 +608,7 @@ func (m *repositoryResourceModel) change(
 			MetadataMaxAgeSeconds: whole(m.MetadataMaxAgeSeconds),
 			NotFoundCacheSeconds:  whole(m.NotFoundCacheSeconds),
 			AnonymousRead:         m.AnonymousRead.ValueBoolPointer(),
-			CleanupUnusedDays:     whole(m.CleanupUnusedDays),
+			CleanupPolicies:       namesIn(ctx, diags, m.CleanupPolicies),
 		}
 		switch {
 		case m.RemoteAuth == nil && state.RemoteAuth != nil:
@@ -682,7 +683,7 @@ func (d *repositoryDataSource) Schema(
 			"metadata_max_age_seconds": dsschema.Int64Attribute{Computed: true, MarkdownDescription: metadataMaxAgeText},
 			"not_found_cache_seconds":  dsschema.Int64Attribute{Computed: true, MarkdownDescription: notFoundCacheText},
 			"anonymous_read":           dsschema.BoolAttribute{Computed: true, MarkdownDescription: anonymousReadText},
-			"cleanup_unused_days":      dsschema.Int64Attribute{Computed: true, MarkdownDescription: cleanupText},
+			"cleanup_policies":         dsschema.SetAttribute{Computed: true, ElementType: types.StringType, MarkdownDescription: cleanupText},
 			"max_upload_bytes":         dsschema.Int64Attribute{Computed: true, MarkdownDescription: maxUploadText},
 			"members":                  dsschema.ListAttribute{Computed: true, ElementType: types.StringType, MarkdownDescription: membersText},
 			"url":                      dsschema.StringAttribute{Computed: true, MarkdownDescription: repositoryURLText},
@@ -704,10 +705,12 @@ func (d *repositoryDataSource) Read(
 	if !answered(&resp.Diagnostics, "read the repository", got, err, http.StatusOK) {
 		return
 	}
-	m.fill(ctx, &resp.Diagnostics, *got.JSON200)
-	m.RemoteAuthType = types.StringNull()
-	if got.JSON200.RemoteAuthType != nil {
-		m.RemoteAuthType = types.StringValue(string(*got.JSON200.RemoteAuthType))
+	r := *got.JSON200
+	if has(string(r.Type), "cleanup_policies") {
+		// Empty rather than null, for the configurations that go through it.
+		m.CleanupPolicies = types.SetValueMust(types.StringType, nil)
 	}
+	m.fill(ctx, &resp.Diagnostics, r)
+	m.RemoteAuthType = optional(r.RemoteAuthType)
 	resp.Diagnostics.Append(resp.State.Set(ctx, m)...)
 }

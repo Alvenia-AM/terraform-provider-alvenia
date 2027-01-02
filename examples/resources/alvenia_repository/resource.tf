@@ -4,6 +4,12 @@ variable "npm_token" {
   ephemeral = true
 }
 
+resource "alvenia_cleanup_policy" "unused" {
+  organization = "default"
+  name         = "unused-90-days"
+  unused_days  = 90
+}
+
 resource "alvenia_repository" "npm_hosted" {
   organization = "default"
   name         = "npm-hosted"
@@ -17,13 +23,13 @@ resource "alvenia_repository" "npm_hosted" {
 }
 
 resource "alvenia_repository" "npm_proxy" {
-  organization        = "default"
-  name                = "npm-proxy"
-  format              = "npm"
-  type                = "proxy"
-  blob_store          = "main"
-  remote_url          = "https://registry.npmjs.org"
-  cleanup_unused_days = 90
+  organization     = "default"
+  name             = "npm-proxy"
+  format           = "npm"
+  type             = "proxy"
+  blob_store       = "main"
+  remote_url       = "https://registry.npmjs.org"
+  cleanup_policies = [alvenia_cleanup_policy.unused.name]
 
   remote_auth = {
     type              = "bearer"
