@@ -4,13 +4,22 @@
 
 Configures [Alvenia](https://github.com/Alvenia-AM/alvenia), the European artifact repository manager, as code with Terraform and OpenTofu. Changes are in [CHANGELOG.md](CHANGELOG.md), how to report a vulnerability in [SECURITY.md](.github/SECURITY.md), and the rules of the community in [CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md).
 
-**Under development:** no version is published yet, on the Terraform Registry nor on the OpenTofu one.
+**Pre-release:** the provider is on the [Terraform Registry](https://registry.terraform.io/providers/Alvenia-AM/alvenia/latest), and not yet on the OpenTofu one.
 
 ## Using it
 
-It needs Terraform 1.11 or OpenTofu 1.11, or later: secrets are write-only arguments, never stored in the state nor in the plan. Each resource and data source is documented in [docs/](docs/index.md).
+It needs Terraform 1.11 or OpenTofu 1.11, or later: secrets are write-only arguments, never stored in the state nor in the plan. Each resource and data source is documented in [docs/](docs/index.md). A pre-release is installed only when its exact version is asked for.
 
 ```terraform
+terraform {
+  required_providers {
+    alvenia = {
+      source  = "alvenia-am/alvenia"
+      version = "0.1.0-rc.2"
+    }
+  }
+}
+
 provider "alvenia" {
   url = "https://repo.example.org"
 }
